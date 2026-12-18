@@ -1,0 +1,38 @@
+
+# Python environment
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Generated datasets
+/dataset/
+/dataset_v2/
+/dataset_v3/
+
+# Generated model checkpoints
+/train_model.py/models/
+/models_v2v3/
+/models/
+
+# Generated previews
+dataset_v3_contact_sheet.png
+
+# Temporary files
+*.log
+*.tmp
+*.bak
+
+# Environment secrets
+.env
+.env.*
+
+# Editor and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
