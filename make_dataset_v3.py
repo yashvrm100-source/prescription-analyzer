@@ -1113,13 +1113,7 @@ def generate_dataset():
             )
 
             # Apply harmless marks to the shared original.
-            base_image, benign_marks = add_benign_marks(
-                base_image,
-                fields,
-                marks_rng,
-                font_name,
-            )
-
+            # Create clean copies first.
             unaltered_image = base_image.copy()
             altered_image = base_image.copy()
 
@@ -1133,23 +1127,33 @@ def generate_dataset():
                 font_name,
             )
 
-            # Both images receive identical quality settings.
-            quality_profile = create_quality_profile(
-                quality_rng
+            # Apply identical benign marks AFTER alteration.
+            marks_seed = SEED + source_id * 20011
+
+            unaltered_image, benign_marks = add_benign_marks(
+                unaltered_image,
+                fields,
+                random.Random(marks_seed),
+                font_name,
             )
 
+            altered_image, _ = add_benign_marks(
+                altered_image,
+                fields,
+                random.Random(marks_seed),
+                font_name,
+            )
+                        # Apply identical image-quality transformations.
+            quality_profile = create_quality_profile(quality_rng)
+
             unaltered_image = apply_quality_profile(
-                unaltered_image,
-                quality_profile,
-                paper_color,
+                unaltered_image, quality_profile, paper_color
             )
 
             altered_image = apply_quality_profile(
-                altered_image,
-                quality_profile,
-                paper_color,
+                altered_image, quality_profile, paper_color
             )
-
+            
             filename = f"{source_id:04d}.png"
 
             image_records = [
