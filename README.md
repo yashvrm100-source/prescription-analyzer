@@ -213,3 +213,64 @@ Any suspicious result should be treated as something requiring further human rev
 **Current status:** Still building. Still experimenting. Still fixing things.
 
 Built with Python, PyTorch and a lot of trial and error.
+
+## Model Development & Experimental Findings
+
+### Image Classification Experiments
+
+The project currently uses MobileNetV3 Small with ImageNet-pretrained weights to distinguish between synthetically altered and unaltered prescription images.
+
+Two input resolutions have been investigated:
+
+| Experiment | V2 Test Accuracy | V3 Test Accuracy |
+|---|---:|---:|
+| 224 × 224 | 62.50% | 59.44% |
+| 448 × 448 | 51.39% | 50.56% |
+
+*Note: These results correspond to the evaluated checkpoints from their respective experiments, not necessarily the same training run.*
+
+### Training Diagnostics
+
+Further experiments revealed that the 448 × 448 classifier struggled to learn meaningful distinctions, even on its training dataset.
+
+The logged 448px checkpoint achieved:
+
+- Training accuracy: 51.79%
+- Training images: 840
+- Altered images correctly classified: 68/420
+- Unaltered images correctly classified: 367/420
+
+Accuracy by alteration type on the altered training images:
+
+| Alteration Type | Accuracy |
+|---|---:|
+| append_correction | 17.65% |
+| cover_replace | 9.20% |
+| multi_field | 19.05% |
+| overprint | 22.62% |
+| strike_rewrite | 12.50% |
+
+These results indicate that the current visual classifier is not reliable.
+
+### Ongoing Investigation
+
+Experiments and diagnostics currently include:
+
+- Image-pair pixel difference analysis.
+- Training-set prediction inspection.
+- Controlled overfitting experiments.
+- Comparison of 224px and 448px input resolutions.
+- Batch Normalization investigation.
+- Image resizing and aspect-ratio preservation analysis.
+
+The original prescription images have a 640 × 800 resolution. The current square resizing approach changes their aspect ratio, potentially affecting small text and numerical details. Aspect-preserving preprocessing is being investigated.
+
+### Current Model Limitations
+
+The current classifier should not be considered suitable for real-world prescription verification.
+
+The dataset is synthetic, and the model has not demonstrated reliable detection even on its synthetic training data.
+
+Further work is required on preprocessing, feature extraction, model evaluation and potentially alternative detection approaches.
+
+All experimental results are diagnostic findings, not evidence of real-world detection performance.
