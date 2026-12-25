@@ -22,8 +22,9 @@ V3_DIR = PROJECT_DIR / "dataset_v3"
 
 MODEL_DIR = PROJECT_DIR / "models_v2v3"
 
-CHECKPOINT_PATH = MODEL_DIR / "mobilenet_v2v3_448_best.pth"
-CLASS_NAMES_PATH = MODEL_DIR / "class_names_448.json"
+CHECKPOINT_PATH = MODEL_DIR / "mobilenet_v2v3_448_logged_best.pth"
+HISTORY_PATH = MODEL_DIR / "training_history_448_logged.json"
+CLASS_NAMES_PATH = MODEL_DIR / "class_names_448_logged.json"
 
 BATCH_SIZE = 2
 
@@ -70,7 +71,11 @@ if not V2_DIR.is_dir():
 if not V3_DIR.is_dir():
     raise FileNotFoundError(V3_DIR)
 
-if CHECKPOINT_PATH.exists() or CLASS_NAMES_PATH.exists():
+if (
+    CHECKPOINT_PATH.exists()
+    or CLASS_NAMES_PATH.exists()
+    or HISTORY_PATH.exists()
+):
     raise FileExistsError(
         "An existing V2+V3 model was found. "
         "The existing model will not be overwritten."
@@ -452,6 +457,7 @@ def save_best_model(model, validation_accuracy):
 
 
 best_val_accuracy = -1.0
+training_history = []
 
 
 def run_training_stage(
@@ -489,6 +495,18 @@ def run_training_stage(
             f"Val loss: {val_loss:.4f} | "
             f"Val accuracy: {val_accuracy:.2%}"
         )
+
+        training_history.append({
+            "stage": stage_name,
+            "epoch": epoch + 1,
+            "train_loss": train_loss,
+            "train_accuracy": train_accuracy,
+            "val_loss": val_loss,
+            "val_accuracy": val_accuracy
+        })
+
+        with open(HISTORY_PATH, "w") as f:
+            json.dump(training_history, f, indent=4)
 
         if val_accuracy > best_val_accuracy:
 
