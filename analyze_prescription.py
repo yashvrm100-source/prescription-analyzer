@@ -9,6 +9,7 @@ import torch.nn as nn
 import pytesseract
 from PIL import Image
 from torchvision import models, transforms
+import time
 
 # =====================================
 # 1. PROJECT CONFIGURATION
@@ -26,6 +27,8 @@ TESSERACT_PATH = (
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 IMAGE_SIZE = 224
+MODEL_NAME = "MobileNetV3-Small"
+MODEL_VERSION = "v1.0-baseline"
 
 pytesseract.pytesseract.tesseract_cmd = TESSERACT_PATH
 
@@ -83,6 +86,8 @@ def analyze_prescription(image_path):
 
 
 def analyze_image(image):
+    start_time = time.perf_counter()
+
     image = image.convert("RGB")
     # AI classification
     image_tensor = (
@@ -128,7 +133,23 @@ def analyze_image(image):
         print(extracted_text)
     else:
         print("No readable text detected.")
+
     report = generate_report(predicted_class, confidence, text_findings)
+
+    report["extracted_text"] = extracted_text
+
+    report["class_probabilities"] = {
+        name: round(probabilities[index].item() * 100, 2)
+        for index, name in enumerate(class_names)
+    }
+
+    report["model_name"] = MODEL_NAME
+    report["model_version"] = MODEL_VERSION
+
+    report["processing_time_ms"] = round(
+        (time.perf_counter() - start_time) * 1000, 2
+    )
+
     return report
 
     print("\n" + "=" * 45)
