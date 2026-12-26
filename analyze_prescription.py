@@ -71,7 +71,6 @@ image_transform = transforms.Compose([
 # =====================================
 
 def analyze_prescription(image_path):
-
     image_path = Path(image_path)
 
     if not image_path.is_file():
@@ -79,8 +78,12 @@ def analyze_prescription(image_path):
             f"Image not found: {image_path}"
         )
 
-    image = Image.open(image_path).convert("RGB")
+    with Image.open(image_path) as image:
+        return analyze_image(image)
 
+
+def analyze_image(image):
+    image = image.convert("RGB")
     # AI classification
     image_tensor = (
         image_transform(image)
