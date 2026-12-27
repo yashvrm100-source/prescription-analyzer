@@ -33,45 +33,47 @@ The caller must establish the original's provenance and alignment. `no_change_de
 
 Run `python compare_reference.py --field-test` to reproduce both evaluations. The standalone V3 route does not run OCR. To also serve the separate legacy routes, use `python v3_api.py --with-api` with the original analyzer dependencies and V1 checkpoint available.
 
-## Original MobileNet and OCR pipeline
+## Current project structure
 
-The basic idea is to analyse a document image and look for signs that some of its information might have been modified.
-
-For this, I'm combining two different approaches:
-
-- **MobileNetV3 Small** – looks at the document visually and classifies it as altered or unaltered.
-- **Tesseract OCR** – extracts the text from the document so we can examine its contents.
-
-The extracted text goes through a small Text Analysis Engine, and both results are passed to a Decision Engine which generates a final report.
-
-I wanted to experiment with combining visual information and textual information instead of depending on just one method.
-
-### Original pipeline architecture
+The project keeps the original pipeline and the V3 backend in separate modules.
 
 ```text
-             Document Image
-                    |
-          +---------+---------+
-          |                   |
-          v                   v
-      MobileNetV3          Tesseract OCR
-          |                   |
-          v                   v
-    Image Prediction      Extracted Text
-                              |
-                              v
-                       Text Analysis
-          |                   |
-          +---------+---------+
-                    |
-                    v
-              Decision Engine
-                    |
-                    v
-              Final Report
+prescription-analyzer/
+│
+├── dataset generators
+├── train_model.py/
+│   ├── training_script.py
+│   └── models/
+│
+├── dataset_v2/
+├── dataset_v3/
+│
+├── v3_api.py
+├── compare_reference.py
+├── field_pilot.py
+├── patch_pilot.py
+├── api.py
+├── analyze_prescription.py
+├── text_analyzer.py
+├── decision_engine.py
+│
+├── train_model_v2v3.py
+│
+├── evaluate_model.py
+├── evaluate_pipeline.py
+├── evaluate_components.py
+│
+├── validate_dataset_v3.py
+├── preview_dataset_v3.py
+│
+├── predict.py
+├── ocr_test.py
+├── check_gpu.py
+│
+└── README.md
 ```
 
-Nothing too complicated architecturally at the moment. The idea is to keep the components separate so they can be improved individually.
+The generated datasets, virtual environment and model checkpoints are currently kept locally rather than uploaded directly to GitHub.
 
 ## Tech I've been using
 
@@ -134,15 +136,21 @@ I wrote a separate validation script for it. The structural audit completed with
 
 I also started checking some images manually with Tesseract because a dataset passing structural validation doesn't necessarily mean the generated alterations are visually good.
 
+## Original MobileNet and OCR pipeline
+
+I started with two ways to screen a page. MobileNetV3 Small classified the image, while Tesseract extracted the text. The text analyzer checked the OCR output for predefined indicators, and the decision engine combined both sets of findings into a review recommendation. Overlapping or poorly rendered text can affect OCR.
+
+The original `/analyze` route still uses this pipeline. The V3 route uses the RGB field model or reference comparison, depending on which images the caller supplies.
+
 ## MobileNet baseline
 
-I'm using MobileNetV3 Small for the image classification part.
+I used MobileNetV3 Small as the first image classifier.
 
 Initially, I used pretrained ImageNet weights and transfer learning. The feature extraction layers were frozen while I trained the final classification layer.
 
 Later, I started experimenting with fine-tuning some of the feature extraction layers.
 
-The classification task currently has two classes:
+I trained it on two classes.
 
 ```text
 synthetically_altered
@@ -155,7 +163,7 @@ The original V1 experiment achieved 100% accuracy on its small synthetic test se
 
 However, I wasn't satisfied with how simple V1 was, so I created V2 and V3 and tried training on both together.
 
-The first combined experiment gave these results:
+The first combined run produced the following test scores.
 
 | Metric | V2 test | V3 test |
 |---|---:|---:|
@@ -166,77 +174,43 @@ The first combined experiment gave these results:
 
 Best validation accuracy was 60.71%.
 
-Not exactly the results I was hoping for.
+### Resolution and checkpoint comparison
 
-The recall is particularly concerning because the model is missing quite a few altered documents.
+I evaluated separate MobileNet checkpoints at two input resolutions.
 
-But that's also why I wanted to make the datasets more challenging. A model getting 100% on an easy dataset doesn't necessarily mean it's learning the right things.
+| Experiment | V2 Test Accuracy | V3 Test Accuracy |
+|---|---:|---:|
+| 224 × 224 | 62.50% | 59.44% |
+| 448 × 448 | 51.39% | 50.56% |
 
-I'm currently investigating what went wrong and how to improve it.
+The 224 × 224 checkpoint here comes from a different evaluation than the first combined run above.
 
-## Current project structure
+### Training diagnostics
 
-A simplified look at the important files:
+Further experiments revealed that the 448 × 448 classifier struggled to learn meaningful distinctions, even on its training dataset.
 
-```text
-prescription-analyzer/
-│
-├── dataset generators
-├── train_model.py/
-│   ├── training_script.py
-│   └── models/
-│
-├── dataset_v2/
-├── dataset_v3/
-│
-├── v3_api.py
-├── compare_reference.py
-├── field_pilot.py
-├── patch_pilot.py
-├── api.py
-├── analyze_prescription.py
-├── text_analyzer.py
-├── decision_engine.py
-│
-├── train_model_v2v3.py
-│
-├── evaluate_model.py
-├── evaluate_pipeline.py
-├── evaluate_components.py
-│
-├── validate_dataset_v3.py
-├── preview_dataset_v3.py
-│
-├── predict.py
-├── ocr_test.py
-├── check_gpu.py
-│
-└── README.md
-```
+The logged 448 × 448 checkpoint had the following training results.
 
-The generated datasets, virtual environment and model checkpoints are currently kept locally rather than uploaded directly to GitHub.
+- Training accuracy: 51.79%
+- Training images: 840
+- Altered images correctly classified: 68/420
+- Unaltered images correctly classified: 367/420
 
-## What's next?
+Detection rates varied across the five types of altered training images.
 
-The V3 backend and model are frozen for the synthetic beta. Future work includes a frontend, testing on unfamiliar layouts and handling page alignment.
+| Alteration Type | Accuracy |
+|---|---:|
+| append_correction | 17.65% |
+| cover_replace | 9.20% |
+| multi_field | 19.05% |
+| overprint | 22.62% |
+| strike_rewrite | 12.50% |
 
-## Things worth knowing
+### Why I moved to patches
 
-This project currently uses fictional, synthetically generated documents. It has not been validated on real prescriptions.
+The logged MobileNet checkpoint detected only 68 of 420 edited training pages. I checked the predictions, tried to fit a 32-image subset, examined batch normalization and compared square resizing with aspect-preserving padding.
 
-The classifier screens pages for visual inconsistencies.
-
-OCR can also struggle with overlapping or poorly rendered text.
-
-So this is an experimental document alteration analysis project, not a clinically validated prescription verification system.
-
-Any suspicious result should be treated as something requiring further human review.
-
----
-
-**Current status** — Synthetic V3 backend beta.
-
-Built with Python, PyTorch and a lot of trial and error.
+The paired images gave me a useful clue. After resizing to 448 × 448, only about **0.24% of pixels** differed by more than 10 intensity levels on average across 420 training pairs. An edit could occupy a tiny part of the page. That led me to measure ink density and spacing in small, overlapping regions of the original 640 × 800 image.
 
 ## V3 experiments on synthetic documents
 
@@ -298,67 +272,18 @@ python field_pilot.py
 python check_replacements.py
 python check_scores.py
 python evaluate_patch_test.py
+python compare_reference.py --field-test
 ```
 
 With the local V1 checkpoint, class names and analyzer dependencies available, run `python patch_pilot.py --compare-v1` for the marker check. To evaluate the V1 classifier on both test splits, run `python evaluate_v1_on_v2v3.py` with V2 and V3 present.
 
-## Earlier MobileNet experiments
+## Current beta status
 
-### Image Classification Experiments
+The [V3 backend and model are frozen for the synthetic beta](https://github.com/yashvrm100-source/prescription-analyzer/tree/v3-backend-beta). Both detection modes are available through `POST /v3/analyze`.
 
-The original pipeline uses MobileNetV3 Small with ImageNet-pretrained weights to distinguish between synthetically altered and unaltered prescription images.
+- **Single image.** The RGB field model classified 174 of 180 standard V3 test images correctly (**96.67%**). It missed five edits and raised one false alarm.
+- **Trusted original supplied.** On a separate validation check, reference comparison flagged all 21 edits that matched the original font size and ink. The single-image model missed all 21. Shifting a clean copy by two pixels produced an inconclusive result on all 21 pages.
 
-Two input resolutions have been investigated:
+These results cover six fictional layouts. The system has not been validated on real prescriptions and cannot establish authenticity.
 
-| Experiment | V2 Test Accuracy | V3 Test Accuracy |
-|---|---:|---:|
-| 224 × 224 | 62.50% | 59.44% |
-| 448 × 448 | 51.39% | 50.56% |
-
-*Note: These results correspond to the evaluated checkpoints from their respective experiments, not necessarily the same training run.*
-
-### Training Diagnostics
-
-Further experiments revealed that the 448 × 448 classifier struggled to learn meaningful distinctions, even on its training dataset.
-
-The logged 448px checkpoint achieved:
-
-- Training accuracy: 51.79%
-- Training images: 840
-- Altered images correctly classified: 68/420
-- Unaltered images correctly classified: 367/420
-
-Accuracy by alteration type on the altered training images:
-
-| Alteration Type | Accuracy |
-|---|---:|
-| append_correction | 17.65% |
-| cover_replace | 9.20% |
-| multi_field | 19.05% |
-| overprint | 22.62% |
-| strike_rewrite | 12.50% |
-
-These results indicate that the current visual classifier is not reliable.
-
-### Ongoing Investigation
-
-Experiments and diagnostics currently include:
-
-- Image-pair pixel difference analysis.
-- Training-set prediction inspection.
-- Controlled overfitting experiments.
-- Comparison of 224px and 448px input resolutions.
-- Batch Normalization investigation.
-- Image resizing and aspect-ratio preservation analysis.
-
-The original prescription images have a 640 × 800 resolution. The current square resizing approach changes their aspect ratio, potentially affecting small text and numerical details. Aspect-preserving preprocessing is being investigated.
-
-### MobileNet limitations
-
-The MobileNet classifier has no validation for real-world prescription verification.
-
-The dataset is synthetic, and the model has not demonstrated reliable detection even on its synthetic training data.
-
-Further work is required on preprocessing, feature extraction, model evaluation and potentially alternative detection approaches.
-
-All experimental results are diagnostic findings, not evidence of real-world detection performance.
+**Next steps** include building the frontend, testing unfamiliar layouts and improving page alignment.
