@@ -2,7 +2,7 @@
 
 An AI/ML project I'm building to experiment with detecting suspicious modifications in prescription-style documents using computer vision and OCR.
 
-Still a work in progress, but there's quite a bit going on here already.
+See the [V3 experiments](#v3-experiments-on-synthetic-documents) for results and limitations of the patch and field models.
 
 ## So, what does it actually do?
 
@@ -213,6 +213,55 @@ Any suspicious result should be treated as something requiring further human rev
 **Current status:** Still building. Still experimenting. Still fixing things.
 
 Built with Python, PyTorch and a lot of trial and error.
+
+## V3 experiments on synthetic documents
+
+The field model caught **87 of 90 edits** on standard V3 validation pages. When replacements matched the original font size and ink, the same model caught **0 of 21**. These experiments run separately from the FastAPI classifier.
+
+### Comparing the models
+
+Each V3 split keeps both versions of a source together. The new models train on 420 pairs and score one page at a time. The validation and test splits each contain 90 edited pages and 90 originals.
+
+| Model | Split | Accuracy | Edits caught | Misses | False alarms |
+|---|---|---:|---:|---:|---:|
+| V1 MobileNetV3 | Validation | 50.0% | 1/90 | 89 | 1/90 |
+| Patches | Validation | 83.3% | 68/90 | 22 | 8/90 |
+| Patches + field consistency | Validation | 97.2% | 85/90 | 5 | 0/90 |
+| Patches + field consistency + ink color | Validation | 98.3% | 87/90 | 3 | 0/90 |
+| Patches | Test | 81.67% | 61/90 | 29 | 4/90 |
+
+V1 missed all 126 edits across the V2 and V3 test splits. Adding the red V1 training marker to clean V3 validation pages raised the number flagged from 1/90 to 90/90. A gray version triggered 12/90.
+
+The patch model measures ink density and spacing in overlapping regions at the original resolution. The field model also compares six values on each page using the known geometry of six synthetic layouts. Both use quadratic kernel ridge regression. The field models have only been evaluated on validation data here.
+
+### Does the model recognize an edit when the styling matches?
+
+The replacement experiment reproduced all 21 original and 21 edited validation controls pixel for pixel. Each variant kept the replacement text fixed and changed its appearance.
+
+| Replacement style | Field model without extra RGB features | Field model with RGB features |
+|---|---:|---:|
+| Standard V3 | 18/21 | 19/21 |
+| Original font size | 1/21 | 7/21 |
+| Original ink | 16/21 | 16/21 |
+| Both matched | 0/21 | 0/21 |
+
+The second check compared scores from each set of 21 edits against all 90 validation originals. The RGB model's ROC AUC fell from **1.000 to 0.633** when both properties matched. Only 12 of 21 matched edits scored higher than their own originals. Catching 19 matched edits by lowering the cutoff would flag at least **65 of 90 clean pages**. With at most four false alarms, the best cutoff could catch just one matched edit. No threshold was changed.
+
+These measurements describe one local synthetic dataset. Font availability and rendering affect the results. The model can miss visually consistent edits and cannot establish document authenticity.
+
+### Running the experiments
+
+Use NumPy and Pillow from the project root. If the V3 dataset is missing, generate it once with `python make_dataset_v3.py`. The replacement controls require the same generator, fonts and rendering environment used to create the dataset.
+
+```bash
+python patch_pilot.py
+python field_pilot.py
+python check_replacements.py
+python check_scores.py
+python evaluate_patch_test.py
+```
+
+With the local V1 checkpoint, class names and analyzer dependencies available, run `python patch_pilot.py --compare-v1` for the marker check. To evaluate the V1 classifier on both test splits, run `python evaluate_v1_on_v2v3.py` with V2 and V3 present.
 
 ## Model Development & Experimental Findings
 
