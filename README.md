@@ -2,9 +2,38 @@
 
 An AI/ML project I'm building to experiment with detecting suspicious modifications in prescription-style documents using computer vision and OCR.
 
-See the [V3 experiments](#v3-experiments-on-synthetic-documents) for results and limitations of the patch and field models.
+## V3 backend beta
 
-## So, what does it actually do?
+This beta screens fictional 640 × 800 pages in the six V3 layouts. The RGB field model correctly classified **174 of 180 synthetic test images (96.67%)**. It missed all 21 edits in a separate validation experiment where the replacement text matched both the original font size and ink. With a trusted, aligned original, direct comparison flagged all 21 of those edits.
+
+The two modes answer different questions. Neither can establish prescription authenticity. See the [experiments and limitations](#v3-experiments-on-synthetic-documents).
+
+### Run locally
+
+Use Python 3.10 or newer in a virtual environment. Run the following commands from the project root.
+
+```bash
+python -m pip install -r requirements-v3.txt
+```
+
+If you do not already have `dataset_v3`, run `python make_dataset_v3.py` once. Keep the same generator, fonts and Pillow version when reproducing the validation controls. The API fits the field model in memory from 420 training pairs at startup. Datasets and trained weights stay local.
+
+```bash
+python v3_api.py
+```
+
+Open [the interactive API docs](http://127.0.0.1:8001/docs). Check `GET /v3/health` for `field_model_loaded` and `reference_comparison`. Send a PNG or JPEG to `POST /v3/analyze` using multipart form data. Each upload can be up to 10 MB.
+
+| Uploads | Mode | What the response means |
+|---|---|---|
+| `file` alone | `field_rgb` | A positive `field_score` triggers review. This score is a decision value, not a probability. A result of `no_indicators` can miss visually consistent edits. |
+| `file` and `reference` | `reference` | Compares the candidate to a trusted original of that same page. `strongest_region_xyxy` gives the left, top, right and bottom pixel coordinates of the 32 × 16 window with the most changed pixels when flagged. |
+
+The caller must establish the original's provenance and alignment. `no_change_detected` means the comparison found no difference above its cutoff. Treat `inconclusive` as requiring review. The beta does not automatically realign shifted pages.
+
+Run `python compare_reference.py --field-test` to reproduce both evaluations. The standalone V3 route does not run OCR. To also serve the separate legacy routes, use `python v3_api.py --with-api` with the original analyzer dependencies and V1 checkpoint available.
+
+## Original MobileNet and OCR pipeline
 
 The basic idea is to analyse a document image and look for signs that some of its information might have been modified.
 
@@ -17,7 +46,7 @@ The extracted text goes through a small Text Analysis Engine, and both results a
 
 I wanted to experiment with combining visual information and textual information instead of depending on just one method.
 
-## How it works (currently)
+### Original pipeline architecture
 
 ```text
              Document Image
@@ -49,6 +78,8 @@ Nothing too complicated architecturally at the moment. The idea is to keep the c
 | Technology | What I'm using it for |
 |---|---|
 | Python | Main development |
+| FastAPI and Uvicorn | Local API and interactive documentation |
+| NumPy | Field features, kernel ridge regression and reference comparison |
 | PyTorch | Deep learning |
 | Torchvision | MobileNetV3 |
 | Pillow | Generating synthetic documents |
@@ -103,7 +134,7 @@ I wrote a separate validation script for it. The structural audit completed with
 
 I also started checking some images manually with Tesseract because a dataset passing structural validation doesn't necessarily mean the generated alterations are visually good.
 
-## The model
+## MobileNet baseline
 
 I'm using MobileNetV3 Small for the image classification part.
 
@@ -158,6 +189,11 @@ prescription-analyzer/
 ├── dataset_v2/
 ├── dataset_v3/
 │
+├── v3_api.py
+├── compare_reference.py
+├── field_pilot.py
+├── patch_pilot.py
+├── api.py
 ├── analyze_prescription.py
 ├── text_analyzer.py
 ├── decision_engine.py
@@ -182,25 +218,13 @@ The generated datasets, virtual environment and model checkpoints are currently 
 
 ## What's next?
 
-There's still quite a lot to do.
-
-My current priorities are:
-
-- Improve MobileNetV3's performance, especially recall.
-- Investigate incorrect predictions.
-- Make the OCR analysis more reliable.
-- Improve how the Decision Engine combines findings.
-- Build a FastAPI backend.
-- Eventually create a React + TypeScript frontend.
-- Connect everything into one application.
-
-I'd also like to explore identifying the exact location of a modification in a document in the future. Right now, the model only classifies the entire image.
+The V3 backend and model are frozen for the synthetic beta. Future work includes a frontend, testing on unfamiliar layouts and handling page alignment.
 
 ## Things worth knowing
 
 This project currently uses fictional, synthetically generated documents. It has not been validated on real prescriptions.
 
-The classifier performs image-level classification; it doesn't independently establish whether a document is authentic.
+The classifier screens pages for visual inconsistencies.
 
 OCR can also struggle with overlapping or poorly rendered text.
 
@@ -210,13 +234,13 @@ Any suspicious result should be treated as something requiring further human rev
 
 ---
 
-**Current status:** Still building. Still experimenting. Still fixing things.
+**Current status** — Synthetic V3 backend beta.
 
 Built with Python, PyTorch and a lot of trial and error.
 
 ## V3 experiments on synthetic documents
 
-The field model caught **87 of 90 edits** on standard V3 validation pages. When replacements matched the original font size and ink, the same model caught **0 of 21**. These experiments run separately from the FastAPI classifier.
+The field model caught **87 of 90 edits** on standard V3 validation pages. When replacements matched the original font size and ink, the same model caught **0 of 21**. The V3 API offers reference comparison when a trusted original is available.
 
 ### Comparing the models
 
@@ -229,10 +253,11 @@ Each V3 split keeps both versions of a source together. The new models train on 
 | Patches + field consistency | Validation | 97.2% | 85/90 | 5 | 0/90 |
 | Patches + field consistency + ink color | Validation | 98.3% | 87/90 | 3 | 0/90 |
 | Patches | Test | 81.67% | 61/90 | 29 | 4/90 |
+| Patches + field consistency + ink color | Test | 96.67% | 85/90 | 5 | 1/90 |
 
 V1 missed all 126 edits across the V2 and V3 test splits. Adding the red V1 training marker to clean V3 validation pages raised the number flagged from 1/90 to 90/90. A gray version triggered 12/90.
 
-The patch model measures ink density and spacing in overlapping regions at the original resolution. The field model also compares six values on each page using the known geometry of six synthetic layouts. Both use quadratic kernel ridge regression. The field models have only been evaluated on validation data here.
+The patch model measures ink density and spacing in overlapping regions at the original resolution. The field model also compares six values on each page using the known geometry of six synthetic layouts. Both use quadratic kernel ridge regression. On the standard V3 test split, the RGB model had 94.44% recall and 98.84% precision.
 
 ### Does the model recognize an edit when the styling matches?
 
@@ -249,6 +274,20 @@ The second check compared scores from each set of 21 edits against all 90 valida
 
 These measurements describe one local synthetic dataset. Font availability and rendering affect the results. The model can miss visually consistent edits and cannot establish document authenticity.
 
+### Comparison with a trusted original
+
+Each row uses the same 21 validation sources. The JPEG variants use quality 80. The shift control moves an unedited copy two pixels to the right.
+
+| Candidate | Result with the aligned original supplied |
+|---|---|
+| Clean copy | 21/21 no change detected |
+| Clean JPEG | 21/21 no change detected |
+| Matched edit | 21/21 flagged for review |
+| Matched edit JPEG | 21/21 flagged for review |
+| Shifted clean copy | 21/21 inconclusive |
+
+The comparison uses a second image. Its results are separate from the single-image test accuracy above.
+
 ### Running the experiments
 
 Use NumPy and Pillow from the project root. If the V3 dataset is missing, generate it once with `python make_dataset_v3.py`. The replacement controls require the same generator, fonts and rendering environment used to create the dataset.
@@ -263,11 +302,11 @@ python evaluate_patch_test.py
 
 With the local V1 checkpoint, class names and analyzer dependencies available, run `python patch_pilot.py --compare-v1` for the marker check. To evaluate the V1 classifier on both test splits, run `python evaluate_v1_on_v2v3.py` with V2 and V3 present.
 
-## Model Development & Experimental Findings
+## Earlier MobileNet experiments
 
 ### Image Classification Experiments
 
-The project currently uses MobileNetV3 Small with ImageNet-pretrained weights to distinguish between synthetically altered and unaltered prescription images.
+The original pipeline uses MobileNetV3 Small with ImageNet-pretrained weights to distinguish between synthetically altered and unaltered prescription images.
 
 Two input resolutions have been investigated:
 
@@ -314,9 +353,9 @@ Experiments and diagnostics currently include:
 
 The original prescription images have a 640 × 800 resolution. The current square resizing approach changes their aspect ratio, potentially affecting small text and numerical details. Aspect-preserving preprocessing is being investigated.
 
-### Current Model Limitations
+### MobileNet limitations
 
-The current classifier should not be considered suitable for real-world prescription verification.
+The MobileNet classifier has no validation for real-world prescription verification.
 
 The dataset is synthetic, and the model has not demonstrated reliable detection even on its synthetic training data.
 
